@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>ScreenshotTool</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>ScreenshotTool.ico</ApplicationIcon>
+    <!-- WPF owns the process DPI context via app.manifest. WinForms only hosts the tray. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/ScreenshotTool.Core/ScreenshotTool.Core.csproj" />
+    <ProjectReference Include="../../src/ScreenshotTool.Windows/ScreenshotTool.Windows.csproj" />
+  </ItemGroup>
+</Project>
