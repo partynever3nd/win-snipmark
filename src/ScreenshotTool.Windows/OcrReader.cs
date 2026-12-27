@@ -49,6 +49,7 @@ public static class OcrReader
         var pixels = new byte[checked(width * height)];
         Array.Fill(pixels, (byte)255);
         gray.CopyPixels(Int32Rect.Empty, pixels, width, pad * width + pad);
+        PrepareContrast(pixels, width, height, pad, token);
         token.ThrowIfCancellationRequested();
         using var bitmap = SoftwareBitmap.CreateCopyFromBuffer(
             CryptographicBuffer.CreateFromByteArray(pixels), BitmapPixelFormat.Gray8, width, height);
@@ -84,6 +85,41 @@ public static class OcrReader
         return words;
     }
 
+    // Only adjust the disposable OCR buffer. Keep the white recognition margin
+    // and the original pixels used by the editor and image clipboard untouched.
+    internal static void PrepareContrast(byte[] pixels, int width, int height, int pad, CancellationToken token)
+    {
+        Span<int> bins = stackalloc int[256];
+        bins.Clear();
+        for (int y = pad; y < height - pad; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            for (int i = y * width + pad; i < (y + 1) * width - pad; i++) bins[pixels[i]]++;
+        }
+        int count = (width - 2 * pad) * (height - 2 * pad);
+        int low = 0, high = 255, median = 0;
+        int trim = count / 1000;
+        while (low < 255 && (trim -= bins[low]) >= 0) low++;
+        trim = count / 1000;
+        while (high > 0 && (trim -= bins[high]) >= 0) high--;
+        int half = count / 2;
+        while (median < 255 && (half -= bins[median]) >= 0) median++;
+        bool invert = median < 100;
+        if (high - low < 32 || high - low > 220) { low = 0; high = 255; }
+        if (!invert && low == 0 && high == 255) return;
+        Span<byte> map = stackalloc byte[256];
+        for (int i = 0; i < 256; i++)
+        {
+            var value = Math.Clamp((i - low) * 255 / (high - low), 0, 255);
+            map[i] = (byte)(invert ? 255 - value : value);
+        }
+        for (int y = pad; y < height - pad; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            for (int i = y * width + pad; i < (y + 1) * width - pad; i++) pixels[i] = map[pixels[i]];
+        }
+    }
+
     private static void MergeLatin(List<RecognizedWord> words, List<RecognizedWord> latin)
     {
         // Bucket by row so a large screen does not incur a full pairwise scan.
@@ -93,7 +129,8 @@ public static class OcrReader
             var first = words[i];
             if (!char.IsAsciiLetterOrDigit(first.Text[0])) continue;
             var r = first.Bounds;
-            var row = byRow[(int)((r.Top + r.Height / 2) / 32)];
+            var bucket = (int)((r.Top + r.Height / 2) / 32);
+            var row = byRow[bucket].Concat(byRow[bucket - 1]).Concat(byRow[bucket + 1]);
             var match = row.FirstOrDefault(w => Math.Abs(w.Bounds.Left - r.Left) < 3
                 && Math.Abs(w.Bounds.Top - r.Top) < 3
                 && w.Text.All(char.IsAscii) && w.Text.Any(char.IsAsciiLetterOrDigit));

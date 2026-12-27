@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -26,7 +27,9 @@ public sealed class OcrOverlay : Grid
     private int _anchor = -1;
     private Rect _marquee = Rect.Empty;
     private bool _finished;
+    private string? _problem;
     private bool _stopped;
+    internal Func<BitmapSource, CancellationToken, Task<IReadOnlyList<RecognizedWord>>> ReadWords { get; init; } = OcrReader.ReadAsync;
     public event Action<string>? Status;
 
     public OcrOverlay(BitmapSource image)
@@ -57,19 +60,21 @@ public sealed class OcrOverlay : Grid
         Status?.Invoke("正在本机识别文字…");
         try
         {
-            var result = await OcrReader.ReadAsync(_image, token);
+            var result = await ReadWords(_image, token);
             if (_stopped) return;
             _words = result;
             _finished = true;
             InvalidateVisual();
-            Status?.Invoke(result.Count == 0 ? "未找到文字，请尝试重新截取" : "点选文字或拖动选择 · Ctrl+C 复制");
+            _problem = result.Count == 0 ? "未找到文字，请尝试重新截取" : null;
+            Status?.Invoke(_problem ?? "点选文字或拖动选择 · Ctrl+C 复制");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception e)
         {
             if (_stopped) return;
             _finished = true;
-            Status?.Invoke(e is InvalidOperationException ? e.Message : "文字识别失败，请检查本机 OCR 语言组件");
+            _problem = e is InvalidOperationException ? e.Message : "文字识别失败，请检查本机 OCR 语言组件";
+            Status?.Invoke(_problem);
         }
     }
 
@@ -171,7 +176,7 @@ public sealed class OcrOverlay : Grid
     {
         if (_stopped) return false;
         if (_words.Count != 0) return true;
-        Status?.Invoke(_finished ? "没有可复制的文字" : "正在本机识别文字…");
+        Status?.Invoke(_problem ?? (_finished ? "没有可复制的文字" : "正在本机识别文字…"));
         return false;
     }
 

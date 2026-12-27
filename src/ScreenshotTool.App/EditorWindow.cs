@@ -33,7 +33,8 @@ internal sealed partial class EditorWindow : Window
         Effect = new DropShadowEffect { BlurRadius = 25, ShadowDepth = 9, Opacity = .6 }
     };
     private readonly Int32Rect selection;
-    private readonly System.Drawing.Rectangle screen;
+    private System.Drawing.Rectangle screen;
+    private bool _displayUpdatePending;
     private readonly bool bright;
     private readonly GlassLens? lens;
     private double zoom = 1, previousW, previousH;
@@ -106,6 +107,7 @@ internal sealed partial class EditorWindow : Window
 
         SourceInitialized += (_, _) =>
         {
+            HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(OnDisplayMessage);
             Position();
             ComponentDispatcher.ThreadFilterMessage += FilterReselect;
         };
@@ -183,7 +185,8 @@ internal sealed partial class EditorWindow : Window
         {
             var brush = new ImageBrush(preview)
             {
-                TileMode = TileMode.FlipXY, ViewportUnits = BrushMappingMode.Absolute,
+                TileMode = TileMode.FlipXY,
+                ViewportUnits = BrushMappingMode.Absolute,
                 Viewport = new Rect(0, 0, w, h)
             };
             dc.DrawRectangle(brush, null, new Rect(-pad, -pad, w + pad * 2, h + pad * 2));
@@ -193,6 +196,28 @@ internal sealed partial class EditorWindow : Window
         result.Render(visual);
         result.Freeze();
         return result;
+    }
+
+    private nint OnDisplayMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        const int DisplayChange = 0x007E, DpiChange = 0x02E0;
+        if (message is not (DisplayChange or DpiChange) || _displayUpdatePending) return 0;
+        _displayUpdatePending = true;
+        // Allow WPF to finish changing DPI before restoring physical bounds.
+        // Only move the editor; never recapture or replace the user's document.
+        Dispatcher.InvokeAsync(() =>
+        {
+            try
+            {
+                if (!IsVisible) return;
+                screen = Forms.Screen.FromRectangle(screen).Bounds;
+                Position();
+                root.UpdateLayout();
+                Fit();
+            }
+            finally { _displayUpdatePending = false; }
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+        return 0;
     }
 
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int w, int h, uint flags);
@@ -207,11 +232,14 @@ internal sealed partial class EditorWindow : Window
     private void Fit()
     {
         if (viewport.ActualWidth < 1 || viewport.ActualHeight < 1) return;
-        zoom = Math.Min(1, Dpi * Math.Min((viewport.ActualWidth - 32) / surface.Width,
-                                            (viewport.ActualHeight - 32) / surface.Height));
+        zoom = FitZoom(viewport.RenderSize, new Size(surface.Width, surface.Height), Dpi);
         pan = default;
         LayoutImage();
     }
+
+    internal static double FitZoom(Size viewportSize, Size pixels, double dpi) =>
+        Math.Min(1, dpi * Math.Min(Math.Max(1, viewportSize.Width - 32) / pixels.Width,
+            Math.Max(1, viewportSize.Height - 32) / pixels.Height));
 
     private void Zoom(double factor, Point? center = null)
     {

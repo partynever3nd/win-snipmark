@@ -79,7 +79,13 @@ public sealed class SelectionWindow : Window
         if (message == DisplayChanged)
             Dispatcher.InvokeAsync(() => { if (!closing) Close(); });
         if (message == DpiChanged)
-            Dispatcher.InvokeAsync(CoverDesktop);
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (closing) return;
+                monitor = 0;
+                CoverDesktop();
+                UpdatePointer();
+            });
         return 0;
     }
 

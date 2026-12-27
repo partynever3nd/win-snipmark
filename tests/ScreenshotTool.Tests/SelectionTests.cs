@@ -92,6 +92,26 @@ public sealed class SelectionTests
     }
 
     [Fact]
+    public void CrossScreenDragKeepsExactColumnsOnOffsetMixedScaleMonitors()
+    {
+        // 1920x1080 at 100% to the left of a 2560x1440 display at 150%.
+        var desktop = new Int32Rect(-1920, -180, 4480, 1440);
+        var drag = new SelectionGesture(new SelectionArea(desktop.X, desktop.Y, desktop.Width, desktop.Height));
+        drag.Start(300, 600);
+        drag.Update(-500, 0, false, false);
+        var bounds = drag.Finish();
+        Assert.Equal(new SelectionArea(-500, 0, 800, 600), bounds);
+        var pattern = new byte[4480 * 1440];
+        for (int i = 0; i < pattern.Length; i++) pattern[i] = (byte)((i % 4480) % 251);
+        var frame = BitmapSource.Create(4480, 1440, 96, 96, PixelFormats.Gray8, null, pattern, 4480);
+        var image = CaptureDesktop.Extract(frame, desktop, new Int32Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height));
+        var actual = new byte[800 * 600];
+        image.CopyPixels(actual, 800, 0);
+        for (int y = 0; y < 600; y++)
+            Assert.Equal(pattern.AsSpan((180 + y) * 4480 + 1420, 800), actual.AsSpan(y * 800, 800));
+    }
+
+    [Fact]
     public void ExtractUsesFrameOriginWithoutResamplingOrUiDecorations()
     {
         // Simulate an irregular virtual origin and a selection straddling x=0.

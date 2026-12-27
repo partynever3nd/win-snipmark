@@ -3,6 +3,9 @@ using System.IO;
 using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Threading;
+using System.Threading.Tasks;
+using System.Collections.Generic;
+using ScreenshotTool.Windows;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -17,6 +20,39 @@ public class EditorWindowTests
 {
     [Fact]
     public void ToolbarAndModeTransitions() => InUiThread(Exercise);
+
+    [Fact]
+    public void MissingOcrComponentMessageSurvivesCopyAndStopsOnExit() => InUiThread(() =>
+    {
+        const string message = "请安装 OCR 组件";
+        var image = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Gray8, null, new byte[] { 255 }, 1);
+        var overlay = new OcrOverlay(image)
+        {
+            ReadWords = (_, _) => Task.FromException<IReadOnlyList<RecognizedWord>>(new InvalidOperationException(message))
+        };
+        var status = new List<string>();
+        overlay.Status += status.Add;
+        overlay.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+        Assert.Equal(message, status.Last());
+        status.Clear();
+        overlay.CopyText();
+        overlay.Stop();
+        overlay.CopyText();
+        Assert.Equal(message, Assert.Single(status));
+    });
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(2)]
+    public void FitUsesPhysicalPixelsWithoutEnlargingSmallShots(double dpi)
+    {
+        var viewport = new Size(1200 / dpi + 32, 900 / dpi + 32);
+        Assert.Equal(1, EditorWindow.FitZoom(viewport, new Size(800, 600), dpi), 6);
+        Assert.Equal(.5, EditorWindow.FitZoom(viewport, new Size(2400, 1800), dpi), 6);
+        Assert.True(EditorWindow.FitZoom(new Size(1, 1), new Size(800, 600), dpi) > 0);
+    }
 
     [Fact]
     public void AboutShowsVersionAndActiveShortcutsEvenWhenOneIsUnavailable() => InUiThread(() =>

@@ -10,17 +10,28 @@ using ScreenshotTool.App;
 using ScreenshotTool.Core;
 using ScreenshotTool.Windows;
 
-// Explicit opt-in only. Never saves desktop pixels, sets clipboard data or injects input.
+// Explicit opt-in only. Never saves desktop pixels or writes the user's clipboard.
 internal static class Probe
 {
     [STAThread]
     public static void Main(string[] args)
     {
-        if (args.Length != 1 || args[0] is not ("--in-memory" or "--synthetic" or "--stress")) return;
+        if (args.Length == 1 && args[0] == "--clipboard-check")
+        {
+            ClipboardProbe.Run();
+            return;
+        }
+        if (args.Length != 1 || args[0] is not ("--in-memory" or "--synthetic" or "--stress" or "--color-check")) return;
         if (Environment.GetEnvironmentVariable("PROBE_HARDWARE") != "1")
             RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         Console.WriteLine($"Render mode: {RenderOptions.ProcessRenderMode}");
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        if (args[0] == "--color-check")
+        {
+            CheckColors();
+            app.Shutdown();
+            return;
+        }
         if (args[0] != "--in-memory")
         {
             TestCommands(app, args[0] == "--stress" ? 120 : 30);
@@ -62,6 +73,53 @@ internal static class Probe
             }
         }
         app.Shutdown();
+    }
+
+    // Probe SDR UI rendering on the current monitor without persisting desktop pixels.
+    private static void CheckColors()
+    {
+        int[] colors = [0, 0x202020, 0x404040, 0x808080, 0xc0c0c0, 0xffffff, 0xff4040, 0x30c060, 0x0a84ff];
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var rgb in colors)
+            row.Children.Add(new Border
+            {
+                Width = 48,
+                Height = 64,
+                Background = new SolidColorBrush(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb))
+            });
+        var window = new Window
+        {
+            Content = row,
+            WindowStyle = WindowStyle.None,
+            ResizeMode = ResizeMode.NoResize,
+            SizeToContent = SizeToContent.WidthAndHeight,
+            WindowStartupLocation = WindowStartupLocation.CenterScreen,
+            ShowActivated = false,
+            Topmost = true,
+            ShowInTaskbar = false
+        };
+        var loop = new DispatcherFrame();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+        timer.Tick += (_, _) => loop.Continue = false;
+        window.Show();
+        try
+        {
+            timer.Start();
+            Dispatcher.PushFrame(loop);
+            var (frame, bounds) = CaptureDesktop.Freeze();
+            int worst = 0;
+            for (int i = 0; i < colors.Length; i++)
+            {
+                var center = row.PointToScreen(new Point(24 + i * 48, 32));
+                var p = new int[1];
+                frame.CopyPixels(new Int32Rect((int)center.X - bounds.X, (int)center.Y - bounds.Y, 1, 1), p, 4, 0);
+                foreach (int shift in new[] { 0, 8, 16 })
+                    worst = Math.Max(worst, Math.Abs(((colors[i] >> shift) & 255) - ((p[0] >> shift) & 255)));
+                Console.WriteLine($"{colors[i]:X6} -> {p[0] & 0xffffff:X6}");
+            }
+            Console.WriteLine($"Max channel error: {worst}/255");
+        }
+        finally { timer.Stop(); window.Close(); }
     }
 
     // Exercise the real window lifecycle while the user's keyboard, clipboard
@@ -129,7 +187,7 @@ internal static class Probe
         for (int n = 0; n < rounds; n++)
         {
             RunCycle(n);
-            if (n is 0 or 9 || (n+1)%30==0)
+            if (n is 0 or 9 || (n + 1) % 30 == 0)
             {
                 GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
                 process.Refresh();
