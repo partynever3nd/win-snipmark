@@ -30,7 +30,7 @@ public sealed partial class EditSurface : Canvas
     private MarkStyle _defaults = new(Colors.OrangeRed, 4, 1, 24, false);
     private MarkStyle _marker = new(Colors.Gold, 20, .38, 24, false);
     private string? _lastProperty;
-    private long _styleChange;
+    private bool _adjustingStyle;
     private double Unit => 1 / Math.Max(.01, ViewScale);
 
     public EditSurface(BitmapSource initial)
@@ -86,16 +86,26 @@ public sealed partial class EditSurface : Canvas
     public double FontSizeValue { get => StyleForTool.TextSize; set => SetStyle(StyleForTool with { TextSize = Math.Clamp(value, 1, 512) }); }
     public bool Filled { get => StyleForTool.Filled; set => SetStyle(StyleForTool with { Filled = value }); }
 
+    internal void BeginStyleAdjustment()
+    {
+        _adjustingStyle = true;
+        _lastProperty = null;
+    }
+
+    internal void EndStyleAdjustment()
+    {
+        _adjustingStyle = false;
+        _lastProperty = null;
+    }
+
     private void SetStyle(MarkStyle next, [CallerMemberName] string? property = null)
     {
         if (next == StyleForTool) return;
         if (_tool == "select" && HasSelection && SelectedTool != "mosaic")
         {
             var changed = _scene.Marks[_selected] with { Style = next };
-            // Slider input is a single edit even when the thumb emits many changes.
-            var now = Environment.TickCount64;
-            bool merge = _lastProperty == property && now - _styleChange < 600;
-            _styleChange = now;
+            // Coalesce only values from the same drag, regardless of pauses.
+            bool merge = _adjustingStyle && _lastProperty == property;
             _lastProperty = property;
             Push(Replace(_selected, changed), _selected, merge);
         }

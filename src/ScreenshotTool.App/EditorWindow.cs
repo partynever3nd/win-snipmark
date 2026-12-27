@@ -227,6 +227,8 @@ internal sealed partial class EditorWindow : Window
 
     private void Changed()
     {
+        if (surface.Tool == "select" && !surface.HasSelection && options.Visibility == Visibility.Visible)
+            HideOptions();
         pendingCopy = null;
         if (previousW != surface.Width || previousH != surface.Height)
         {

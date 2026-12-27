@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using Forms = System.Windows.Forms;
@@ -30,10 +31,10 @@ internal sealed partial class EditorWindow
         VerticalAlignment = VerticalAlignment.Bottom,
         Margin = new Thickness(0, 0, 0, 1)
     };
-    private Border Plate(UIElement child, double pad = 6, double radius = 40)
+    private Border Plate(UIElement child, double pad = 6, double? radius = null)
     {
         var border = Glass.Capsule(child, pad, prefs.Glass, bright, radius);
-        if (radius >= 40) lens?.Attach(border);
+        if (radius is null) lens?.Attach(border);
         return border;
     }
 
@@ -188,6 +189,7 @@ internal sealed partial class EditorWindow
 
     private void HideOptions()
     {
+        surface.EndStyleAdjustment();
         dimensions.Opacity = 1;
         options.Visibility = Visibility.Collapsed;
     }
@@ -196,6 +198,8 @@ internal sealed partial class EditorWindow
     {
         string kind = surface.SelectedTool ?? surface.Tool;
         var panel = new StackPanel { Width = 318, Margin = new Thickness(6, 2, 6, 2) };
+        var preview = new StylePreview(surface, kind);
+        panel.Children.Add(preview);
         var shapes = Glass.Row();
         if (Shape(kind) && surface.Tool != "select")
         {
@@ -275,7 +279,19 @@ internal sealed partial class EditorWindow
             var read = Glass.Label($"{initial:0}{unit}", 13);
             read.Width = 53;
             read.TextAlignment = TextAlignment.Right;
-            slider.ValueChanged += (_, _) => { apply(slider.Value); read.Text = $"{slider.Value:0}{unit}"; };
+            slider.AddHandler(Mouse.PreviewMouseDownEvent, new MouseButtonEventHandler((_, e) =>
+            {
+                if (e.ChangedButton == MouseButton.Left) surface.BeginStyleAdjustment();
+            }), true);
+            slider.AddHandler(Mouse.PreviewMouseUpEvent, new MouseButtonEventHandler((_, _) =>
+                surface.EndStyleAdjustment()), true);
+            slider.LostMouseCapture += (_, _) => surface.EndStyleAdjustment();
+            slider.ValueChanged += (_, _) =>
+            {
+                apply(slider.Value);
+                read.Text = $"{slider.Value:0}{unit}";
+                preview.InvalidateVisual();
+            };
             row.Children.Add(slider);
             row.Children.Add(read);
             panel.Children.Add(row);
@@ -288,10 +304,19 @@ internal sealed partial class EditorWindow
         });
         Slide("不透明度", surface.OpacityValue * 100, 1, kind == "highlighter" ? 60 : 100, "%", v => surface.OpacityValue = v / 100);
         var popup = Plate(panel, 14, 24);
+        var opening = options.Visibility != Visibility.Visible;
         popup.Background = Glass.ColorBrush("#F0202838");
         options.Content = popup;
+        // Follow the active button while keeping the palette inside the screen.
+        var anchor = surface.Tool == "select" ? styleSelected : tools[Shape(kind) ? "rectangle" : kind];
+        if (anchor.IsArrangeValid && anchor.ActualWidth > 0)
+        {
+            var x = anchor.TranslatePoint(new Point(anchor.ActualWidth / 2, 0), root).X;
+            double limit = Math.Max(0, (root.ActualWidth - 358) / 2 - 12);
+            options.RenderTransform = new TranslateTransform(Math.Clamp(x - root.ActualWidth / 2, -limit, limit), 0);
+        }
         dimensions.Opacity = 0;
         options.Visibility = Visibility.Visible;
-        if (prefs.Animate) options.BeginAnimation(OpacityProperty, Tween(0, 1, 180));
+        if (prefs.Animate && opening) options.BeginAnimation(OpacityProperty, Tween(0, 1, 180));
     }
 }

@@ -18,6 +18,55 @@ public class EditorWindowTests
     [Fact]
     public void ToolbarAndModeTransitions() => InUiThread(Exercise);
 
+    [Theory]
+    [InlineData(1.0, true)]
+    [InlineData(1.5, true)]
+    [InlineData(2.0, false)]
+    public void HeaderCapsulesHaveStraightRunsAndSemicircularEnds(double dpi, bool glass) => InUiThread(() =>
+    {
+        const int w = 960, h = 540;
+        var window = new EditorWindow(Sample(420, 200, false), Sample(w, h, true),
+            new Int32Rect(0, 0, w, h), new Int32Rect(50, 50, 420, 200),
+            new Preferences { Animate = false, Glass = glass }, false);
+        try
+        {
+            var panel = (Grid)window.Content;
+            panel.Measure(new Size(w, h));
+            panel.Arrange(new Rect(0, 0, w, h));
+            panel.UpdateLayout();
+            var upper = panel.Children.OfType<Grid>().Single();
+            var groups = upper.Children.OfType<Border>().ToArray();
+            Assert.Equal(2, groups.Length);
+            foreach (var box in groups)
+            {
+                // Inspect the actual outer silhouette without the diffuse shadow.
+                box.Effect = null;
+                var visual = new DrawingVisual();
+                using (var dc = visual.RenderOpen())
+                    dc.DrawRectangle(new VisualBrush(box), null, new Rect(box.RenderSize));
+                int width = (int)Math.Round(box.ActualWidth * dpi);
+                int height = (int)Math.Round(box.ActualHeight * dpi);
+                var bitmap = new RenderTargetBitmap(width, height, 96 * dpi, 96 * dpi, PixelFormats.Pbgra32);
+                bitmap.Render(visual);
+                var pixels = new byte[width * height * 4];
+                bitmap.CopyPixels(pixels, width * 4, 0);
+                int Alpha(int x, int y) => pixels[(y * width + x) * 4 + 3];
+                double r = height / 2d;
+                for (int y = 0; y < height; y++)
+                    for (int x = 0; x < width; x++)
+                    {
+                        var dx = Math.Max(0, Math.Max(r - x - .5, x + .5 - width + r));
+                        var dy = y + .5 - r;
+                        var distance = Math.Sqrt(dx * dx + dy * dy);
+                        // The 1 DIP outline fades to alpha 38 at the bottom.
+                        if (distance <= r - 1.4) Assert.True(Alpha(x, y) > 28, $"Missing interior at {x},{y}");
+                        if (distance >= r + 1.4) Assert.True(Alpha(x, y) < 20, $"Corner not round at {x},{y}");
+                    }
+            }
+        }
+        finally { window.Close(); }
+    });
+
     private static void InUiThread(Action run)
     {
         ExceptionDispatchInfo? error = null;
@@ -100,6 +149,67 @@ public class EditorWindowTests
         bitmap.Freeze();
         return bitmap;
     }
+
+    [Fact]
+    public void ArrowPreviewTracksWidthWithoutPaintingOntoTheScreenshot() => InUiThread(() =>
+    {
+        const int w = 1280, h = 800;
+        var image = BitmapSource.Create(870, 540, 96, 96, PixelFormats.Bgr32, null,
+            Enumerable.Repeat(0x0D1218, 870 * 540).ToArray(), 870 * 4);
+        var window = new EditorWindow(image, Sample(w, h, true), new Int32Rect(0, 0, w, h),
+            new Int32Rect(50, 50, 870, 540), new Preferences { Animate = false, PenWidth = 11 }, false);
+        try
+        {
+            var panel = (Grid)window.Content;
+            panel.Measure(new Size(w, h));
+            panel.Arrange(new Rect(0, 0, w, h));
+            panel.UpdateLayout();
+            var bars = (StackPanel)panel.Children.OfType<Viewbox>().Single().Child;
+            var rows = (Grid)((Border)((Border)bars.Children[1]).Child).Child;
+            var arrow = (Button)((StackPanel)rows.Children[0]).Children[4];
+            var vp = panel.Children.OfType<Canvas>().Single();
+            var surface = ((Grid)vp.Children[1]).Children.OfType<EditSurface>().Single();
+            arrow.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            panel.UpdateLayout();
+            var options = panel.Children.OfType<ContentControl>().Single();
+            var palette = (StackPanel)((Border)((Border)options.Content).Child).Child;
+            var preview = palette.Children.OfType<StylePreview>().Single();
+            var width = palette.Children.OfType<StackPanel>().SelectMany(p => p.Children.OfType<Slider>()).First();
+            int StrokePixels()
+            {
+                panel.UpdateLayout();
+                var bitmap = new RenderTargetBitmap(312, 48, 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(preview);
+                var pixels = new byte[312 * 48 * 4];
+                bitmap.CopyPixels(pixels, 312 * 4, 0);
+                return Enumerable.Range(0, 48).Count(y => pixels[(y * 312 + 100) * 4 + 2] > 150);
+            }
+            var originalWidth = StrokePixels();
+            Assert.InRange(originalWidth, 10, 12);
+            width.Value = 4;
+            Assert.InRange(StrokePixels(), 3, 5);
+            Assert.Same(image, surface.Export());
+            width.Value = 11;
+            arrow.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(Visibility.Collapsed, options.Visibility);
+            foreach (var (x, y) in new[] { (190, 120), (515, 120), (795, 265) })
+            {
+                surface.StartGesture(new Point(x == 190 ? x : x - 220, y == 265 ? y : 420));
+                surface.EndGesture(new Point(x, y));
+            }
+            panel.UpdateLayout();
+            if (Environment.GetEnvironmentVariable("SCREENSHOT_TOOL_UI_TEST") is string path)
+            {
+                var render = new RenderTargetBitmap(1920, 1200, 144, 144, PixelFormats.Pbgra32);
+                render.Render(panel);
+                var png = new PngBitmapEncoder();
+                png.Frames.Add(BitmapFrame.Create(render));
+                using var stream = File.Create(Path.Combine(path, "arrow-and-capsules.png"));
+                png.Save(stream);
+            }
+        }
+        finally { window.Close(); }
+    });
 
     private static void Exercise()
     {

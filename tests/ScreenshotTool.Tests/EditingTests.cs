@@ -126,6 +126,34 @@ public class EditingTests
     });
 
     [Fact]
+    public void SliderDragsUndoSeparatelyEvenWithoutAPause() => OnSta(() =>
+    {
+        var surface = new EditSurface(Stripes()) { Ink = Colors.Red };
+        Drag(surface, "arrow", 10, 36, 110, 36);
+        var first = Bytes(surface.Export());
+        Drag(surface, "select", 35, 36, 35, 36);
+        Assert.Equal("arrow", surface.SelectedTool);
+        surface.BeginStyleAdjustment();
+        surface.ThicknessValue = 6;
+        surface.ThicknessValue = 8;
+        surface.EndStyleAdjustment();
+        var second = Bytes(surface.Export());
+        surface.BeginStyleAdjustment();
+        surface.ThicknessValue = 9;
+        surface.ThicknessValue = 12;
+        surface.EndStyleAdjustment();
+        var third = Bytes(surface.Export());
+        Assert.NotEqual(first, second);
+        Assert.NotEqual(second, third);
+        surface.Undo();
+        Assert.Equal(second, Bytes(surface.Export()));
+        surface.Undo();
+        Assert.Equal(first, Bytes(surface.Export()));
+        surface.Redo();
+        Assert.Equal(second, Bytes(surface.Export()));
+    });
+
+    [Fact]
     public void ArrowEndpointsCanBeEditedAfterRotation() => OnSta(() =>
     {
         var surface = new EditSurface(Stripes()) { Ink = Colors.Red };

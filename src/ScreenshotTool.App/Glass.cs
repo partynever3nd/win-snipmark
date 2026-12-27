@@ -106,7 +106,7 @@ internal static class Glass
         return b;
     }
 
-    public static Border Capsule(UIElement child, double padding, bool glass, bool bright = false, double radius = 42)
+    public static Border Capsule(UIElement child, double padding, bool glass, bool bright = false, double? radius = null)
     {
         var light = new RadialGradientBrush(Color.FromArgb(35, 255, 255, 255), Colors.Transparent)
         { RadiusX = .3, RadiusY = 1.3, Center = new Point(.15, 0), GradientOrigin = new Point(.15, 0) };
@@ -114,12 +114,10 @@ internal static class Glass
         {
             Background = glass ? light : null,
             Padding = new Thickness(padding - 1),
-            CornerRadius = new CornerRadius(radius),
             Child = child
         };
         var border = new Border
         {
-            CornerRadius = new CornerRadius(radius),
             BorderThickness = new Thickness(1),
             BorderBrush = new LinearGradientBrush(Color.FromArgb(148, 255, 255, 255), Color.FromArgb(38, 255, 255, 255), 80),
             Background = glass ? new LinearGradientBrush(
@@ -128,6 +126,16 @@ internal static class Glass
                 : ColorBrush("#232A37"),
             Child = inner,
             Effect = new DropShadowEffect { BlurRadius = 26, ShadowDepth = 6, Direction = 270, Opacity = .22 }
+        };
+        // WPF clamps an oversized radius independently on each axis. Match the
+        // outer edge, stroke centre and inner highlight to one circular end cap.
+        border.SizeChanged += (_, e) =>
+        {
+            double half = Math.Min(e.NewSize.Width, e.NewSize.Height) / 2;
+            double edge = Math.Min(half, radius ?? half);
+            double stroke = border.BorderThickness.Top;
+            border.CornerRadius = new CornerRadius(Math.Max(0, edge - stroke / 2));
+            inner.CornerRadius = new CornerRadius(Math.Max(0, edge - stroke));
         };
         if (glass) border.MouseMove += (_, e) =>
         {

@@ -1,10 +1,13 @@
 using System;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using ScreenshotTool.Core;
 using SkiaSharp;
+
+[assembly: InternalsVisibleTo("ScreenshotTool.Tests")]
 
 namespace ScreenshotTool.Windows;
 
@@ -62,13 +65,32 @@ public static class ImageOutput
         return buffer;
     }
 
-    public static void Copy(BitmapSource image)
+    public static void Copy(BitmapSource image) =>
+        WithClipboardData(image, data => Clipboard.SetDataObject(data, true));
+
+    internal static void WithClipboardData(BitmapSource image, Action<DataObject> publish)
     {
-        // Send a flattened 24-bit DIB for Windows apps, plus PNG for clients that prefer it.
+        // WPF SetImage advertises CF_BITMAP but not CF_DIB to native OLE clients.
+        var bitmap = new FormatConvertedBitmap(image, PixelFormats.Bgr24, null, 0);
         var data = new DataObject();
         using var png = Encode(image, "png");
         data.SetData("PNG", png);
-        data.SetImage(new FormatConvertedBitmap(image, PixelFormats.Bgr24, null, 0));
-        Clipboard.SetDataObject(data, true);
+        data.SetImage(bitmap);
+        using var dib = EncodeDib(bitmap);
+        data.SetData(DataFormats.Dib, dib, false);
+        publish(data);
+    }
+
+    private static MemoryStream EncodeDib(BitmapSource bitmap)
+    {
+        // CF_DIB starts at BITMAPINFOHEADER. Let WIC handle scanline order
+        // and DWORD padding, then expose its bytes without the BMP file header.
+        const int fileHeader = 14, infoHeader = 40;
+        int stride = checked((bitmap.PixelWidth * 3 + 3) & ~3);
+        using var bmp = new MemoryStream(checked(fileHeader + infoHeader + stride * bitmap.PixelHeight));
+        var encoder = new BmpBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        encoder.Save(bmp);
+        return new MemoryStream(bmp.GetBuffer(), fileHeader, (int)bmp.Length - fileHeader, false);
     }
 }

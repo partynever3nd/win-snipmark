@@ -28,7 +28,7 @@ internal sealed record Annotation(string Kind, Point A, Point B, MarkStyle Style
     internal Annotation Transform(Matrix matrix) => this with { Pose = Pose * matrix };
     internal bool HasEndpoints => Kind is "arrow" or "line";
     internal bool HasArea => Kind is "rectangle" or "ellipse" or "triangle" or "mosaic";
-    private bool FillShape => Kind is "mosaic" or "text" || (HasArea && Style.Filled);
+    private bool FillShape => Kind is "arrow" or "mosaic" or "text" || (HasArea && Style.Filled);
 
     private FormattedText Layout(Brush brush) => new(Text, CultureInfo.CurrentUICulture,
         FlowDirection.LeftToRight, new Typeface(TextFont, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
@@ -53,6 +53,7 @@ internal sealed record Annotation(string Kind, Point A, Point B, MarkStyle Style
         var box = new Rect(A, B);
         switch (Kind)
         {
+            case "arrow": return ArrowOutline();
             case "ellipse": return new EllipseGeometry(box);
             case "rectangle": case "mosaic": return new RectangleGeometry(box);
             case "text": return new RectangleGeometry(Bounds());
@@ -78,26 +79,46 @@ internal sealed record Annotation(string Kind, Point A, Point B, MarkStyle Style
         return path;
     }
 
-    private Geometry? Arrowhead()
+    private Geometry ArrowOutline()
     {
         var d = B - A;
-        if (d.Length < .1) return null;
+        if (d.Length < .1) return Geometry.Empty;
         var length = Math.Min(d.Length * .8, Math.Max(12, Style.Size * 4));
         d.Normalize();
-        var axis = d * length;
-        var half = new Vector(-axis.Y, axis.X) * .45;
-        return Path(new[] { B, B - axis + half, B - axis - half }, true);
+        var normal = new Vector(-d.Y, d.X);
+        var neck = B - d * length;
+        var wing = normal * (length * .45);
+        // Keep the shaft narrower than the head even for a very short drag.
+        var radius = Math.Min(Style.Size / 2, length / 8);
+        var half = normal * radius;
+
+        // A single filled contour leaves B as the only tip. A stroked line
+        // ending at B would push the round end cap through the triangle.
+        var path = new StreamGeometry();
+        using (var ctx = path.Open())
+        {
+            ctx.BeginFigure(A + half, true, true);
+            ctx.LineTo(neck + half, true, false);
+            ctx.LineTo(neck + wing, true, false);
+            ctx.LineTo(B, true, false);
+            ctx.LineTo(neck - wing, true, false);
+            ctx.LineTo(neck - half, true, false);
+            ctx.LineTo(A - half, true, false);
+            ctx.ArcTo(A + half, new Size(radius, radius), 0, false, SweepDirection.Counterclockwise, true, false);
+        }
+        path.Freeze();
+        return path;
     }
 
     internal bool Hit(Point p, double allowance)
     {
         p = Local(p);
         var bounds = Bounds();
-        bounds.Inflate(Style.Size + allowance, Style.Size + allowance);
-        if (Kind == "arrow" && Arrowhead()?.FillContains(p) == true) return true;
+        var margin = Kind == "arrow" ? Math.Max(12, Style.Size * 4) * .45 : Style.Size;
+        bounds.Inflate(margin + allowance, margin + allowance);
         if (!bounds.Contains(p)) return false;
         var g = Outline();
-        var pen = new Pen(Brushes.Black, Style.Size + allowance * 2)
+        var pen = new Pen(Brushes.Black, (Kind == "arrow" ? 0 : Style.Size) + allowance * 2)
         {
             LineJoin = PenLineJoin.Round,
             StartLineCap = PenLineCap.Round,
@@ -121,11 +142,7 @@ internal sealed record Annotation(string Kind, Point A, Point B, MarkStyle Style
         if (Kind == "text") dc.DrawText(Layout(brush), A);
         else if (Kind is "pen" or "highlighter" && Trail.Count <= 1)
             dc.DrawEllipse(brush, null, A, Style.Size / 2, Style.Size / 2);
-        else
-        {
-            dc.DrawGeometry(FillShape ? brush : null, pen, Outline());
-            if (Kind == "arrow" && Arrowhead() is Geometry head) dc.DrawGeometry(brush, null, head);
-        }
+        else dc.DrawGeometry(FillShape ? brush : null, Kind == "arrow" ? null : pen, Outline());
         dc.Pop();
         dc.Pop();
     }

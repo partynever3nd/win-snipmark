@@ -4,6 +4,8 @@
     <UseWPF>true</UseWPF>
     <OutputType>WinExe</OutputType>
     <AssemblyName>ScreenshotTool</AssemblyName>
+    <Version>1.0.0-preview.2</Version>
+    <FileVersion>1.0.0.2</FileVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>ScreenshotTool.ico</ApplicationIcon>
     <!-- WPF owns the process DPI context via app.manifest. WinForms only hosts the tray. -->
@@ -11,6 +13,7 @@
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="DesktopProbe" />
     <ProjectReference Include="../../src/ScreenshotTool.Core/ScreenshotTool.Core.csproj" />
     <ProjectReference Include="../../src/ScreenshotTool.Windows/ScreenshotTool.Windows.csproj" />
   </ItemGroup>
