@@ -19,6 +19,8 @@ public sealed class Preferences
     public bool Glass { get; set; } = true;
     public bool Animate { get; set; } = true;
     public bool LowResourceMode { get; set; } = true;
+    public bool CheckForUpdates { get; set; }
+    public DateTimeOffset? LastUpdateCheckUtc { get; set; }
     public string Ink { get; set; } = "#FFFF4D52";
     public double PenWidth { get; set; } = 5;
     public List<string> History { get; set; } = [];

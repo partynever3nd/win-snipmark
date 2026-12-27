@@ -54,7 +54,7 @@ internal static class Program
     }
 }
 
-internal sealed class TrayHost : IDisposable
+internal sealed partial class TrayHost : IDisposable
 {
     private readonly PreferenceStore store;
     private Preferences prefs;
@@ -94,6 +94,9 @@ internal sealed class TrayHost : IDisposable
             Process.Start(new ProcessStartInfo(prefs.Folder) { UseShellExecute = true });
         });
         Add("设置", () => Configure(false));
+        updateItem = Add("检查更新", ShowUpdates);
+        updateTimer.Tick += CheckWhenIdle;
+        updateTimer.IsEnabled = initial.CheckForUpdates;
         Add("关于 Win SnipMark", () => new AboutWindow(keys.ActiveCapture, keys.ActiveOcr).ShowDialog());
         startup = Add("开机启动", () => startupToggle());
         void startupToggle()
@@ -104,7 +107,11 @@ internal sealed class TrayHost : IDisposable
         menu.Items.Add(new Forms.ToolStripSeparator());
         Add("退出", () => Application.Current.Shutdown());
         tray.DoubleClick += (_, _) => Request(false);
-        tray.BalloonTipClicked += (_, _) => Configure(false);
+        tray.BalloonTipClicked += (_, _) =>
+        {
+            if (updateBalloon) ShowUpdates();
+            else Configure(false);
+        };
         keys.Requested += Request;
     }
 
@@ -141,7 +148,11 @@ internal sealed class TrayHost : IDisposable
         if (message != "") Warn(message + "点击此处打开设置。");
     }
 
-    private void Warn(string message) => tray.ShowBalloonTip(4000, "截屏工具", message, Forms.ToolTipIcon.Warning);
+    private void Warn(string message)
+    {
+        updateBalloon = false;
+        tray.ShowBalloonTip(4000, "Win SnipMark", message, Forms.ToolTipIcon.Warning);
+    }
 
     private void Refresh()
     {
@@ -158,6 +169,7 @@ internal sealed class TrayHost : IDisposable
         settings = new PreferencesWindow(prefs, history, (next, autostart) =>
         {
             var previous = Hotkeys.AutoStart;
+            next.LastUpdateCheckUtc = prefs.LastUpdateCheckUtc;
             next.CaptureKey = Hotkeys.Normalize(next.CaptureKey);
             next.OcrKey = Hotkeys.Normalize(next.OcrKey);
             keys.Rebind(next.CaptureKey, next.OcrKey);
@@ -178,6 +190,8 @@ internal sealed class TrayHost : IDisposable
                 throw;
             }
             prefs = next;
+            updateTimer.IsEnabled = prefs.CheckForUpdates;
+            if (!prefs.CheckForUpdates && updateWindow == null) pendingCheck?.Cancel();
             Refresh();
         }, keys.ActiveCapture, keys.ActiveOcr);
         settings.Closed += (_, _) => settings = null;
@@ -218,6 +232,8 @@ internal sealed class TrayHost : IDisposable
 
     public void Dispose()
     {
+        updateTimer.Stop();
+        pendingCheck?.Cancel();
         releaseFrames.Stop();
         tray.Visible = false;
         keys.Dispose();

@@ -13,6 +13,9 @@ namespace ScreenshotTool.App;
 
 internal sealed class AboutWindow : Window
 {
+    internal static string ProductVersion { get; } = typeof(AboutWindow).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+
     internal AboutWindow(string capture, string ocr)
     {
         Title = "关于 Win SnipMark";
@@ -23,11 +26,9 @@ internal sealed class AboutWindow : Window
         Background = Glass.ColorBrush("#161E2D");
         var panel = new StackPanel { Margin = new Thickness(26) };
         Content = panel;
-        var version = typeof(AboutWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
-            .InformationalVersion.Split('+')[0];
         var mode = RenderOptions.ProcessRenderMode == RenderMode.SoftwareOnly ? "低资源模式" : "硬件加速优先";
         panel.Children.Add(Glass.Label("Win SnipMark", 25));
-        panel.Children.Add(Glass.Label($"{version}  ·  Windows {RuntimeInformation.ProcessArchitecture}", 14, Glass.Hint));
+        panel.Children.Add(Glass.Label($"{ProductVersion}  ·  Windows {RuntimeInformation.ProcessArchitecture}", 14, Glass.Hint));
         var details = new StackPanel { Margin = new Thickness(0, 20, 0, 20) };
         foreach (var (name, value) in new[] { ("渲染方式", mode), ("截屏快捷键", capture), ("文字识别快捷键", ocr) })
         {

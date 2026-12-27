@@ -16,6 +16,12 @@ internal static class Probe
     [STAThread]
     public static void Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--update-check")
+        {
+            var result = ReleaseChecker.CheckAsync(AboutWindow.ProductVersion, default).GetAwaiter().GetResult();
+            Console.WriteLine($"{AboutWindow.ProductVersion} GitHub release check: {result}");
+            return;
+        }
         if (args.Length == 1 && args[0] == "--clipboard-check")
         {
             ClipboardProbe.Run();

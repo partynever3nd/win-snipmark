@@ -18,6 +18,32 @@ namespace ScreenshotTool.Tests;
 
 public class EditorWindowTests
 {
+    [Fact]
+    public void UpdateWindowCanRetryOfflineAndClearsOldDownloadOnSuccess() => InUiThread(() =>
+    {
+        int attempts = 0;
+        var window = new UpdateWindow(() => attempts++);
+        try
+        {
+            var panel = (StackPanel)window.Content;
+            var actions = (StackPanel)panel.Children[4];
+            var open = (Button)actions.Children[0];
+            var retry = (Button)actions.Children[1];
+            Assert.False(retry.IsEnabled);
+            window.Display(new(ReleaseStatus.RateLimited));
+            Assert.Contains("限制", ((TextBlock)panel.Children[2]).Text);
+            Assert.True(retry.IsEnabled);
+            retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(1, attempts);
+            window.Display(new(ReleaseStatus.Available, "v1.0.0"));
+            Assert.Contains("v1.0.0", ((TextBlock)panel.Children[2]).Text);
+            Assert.Equal(Visibility.Visible, open.Visibility);
+            window.Display(new(ReleaseStatus.Current));
+            Assert.Equal(Visibility.Collapsed, open.Visibility);
+        }
+        finally { window.Close(); }
+    });
+
     [Theory]
     [InlineData(null, false)]
     [InlineData(@"""C:\Apps\Win SnipMark\ScreenshotTool.exe""", true)]

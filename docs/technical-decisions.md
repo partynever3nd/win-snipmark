@@ -39,3 +39,10 @@
 - PowerShell 7 运行 `./packaging/package.ps1`。固定 Inno Setup 6.7.3 和简体中文语言包的来源及 SHA-256，只在 .tools 中解包。调用 build.ps1 完成测试与自包含发布，安装包与 ZIP 共用同一份 EXE、README 和许可。产物位于 artifacts/release 下的版本目录。版本来自 EXE 元数据，后续升级须递增 FileVersion。
 - 使用固定的 WinSnipMark 安装标识和当前用户的 Programs 目录。沿用应用已有互斥量，要求用户自行保存并退出。升级前检查版本及文件占用。设置、历史和截图不列入安装文件，卸载时按完整命令匹配登录启动项。
 - 打包后运行 `./packaging/test-install.ps1 -Previous 'D:\ChatGPTFiles\ScreenshotTool\Preview'`。参数指向较旧的解压便携包。测试使用随机安装标识、同名独立测试快捷方式和临时 HKCU 子键，禁用压缩以节省构建时间。结果和安装日志保留在 artifacts 的独立目录。测试不会启动托盘应用，也不修改用户的实际登录启动项。
+
+## RC2 更新检查
+
+- 右键托盘手动查询。默认不定时联网，用户开启后每分钟在空闲时判断是否距上次完成检查已满 24 小时。保存 UTC 时间避免重复启动时反复请求。失败时仍可手动重试。
+- 请求固定的 GitHub Releases API，只读取第一页最多 100 条公开记录。禁用 Cookie 和自动重定向，超时 8 秒，响应上限 4 MiB。按项目标签的三段数字、preview / rc / 正式版顺序和构建序号比较。仅接受可选 v 前缀和项目约定的版本格式。打开网页时从固定仓库地址与已验证标签构造链接。
+- 执行 `dotnet run -c Release --project tools/DesktopProbe -- --update-check` 可单独检查公开接口。自动化测试使用内存模拟响应，不依赖网络和 GitHub 配额。
+- 在 Windows PowerShell 5.1 或 PowerShell 7 中运行 `./packaging/verify-release.ps1 -Directory 'D:\ChatGPTFiles\ScreenshotTool\RC2'`，验证同一目录下安装包和 ZIP 的哈希、版本以及 ZIP 内的许可与说明。无需启动安装器。清单用于核对文件完整性，不能替代数字签名。

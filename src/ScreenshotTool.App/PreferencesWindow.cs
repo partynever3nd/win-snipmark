@@ -116,6 +116,10 @@ public sealed class PreferencesWindow : Window
         switches.Children.Add(Toggle("低资源模式（重启生效）", initial.LowResourceMode, value => draft.LowResourceMode = value));
         settings.Children.Add(Section("启动与外观", switches,
             Glass.Label("低资源模式使用软件渲染。高分屏动画卡顿时可关闭，退出托盘后重新启动。", 12, Glass.Hint)));
+        settings.Children.Add(Section("版本更新",
+            Toggle("每天自动检查一次更新", initial.CheckForUpdates, value => draft.CheckForUpdates = value),
+            Glass.Label("仅查询 GitHub 公开版本信息。不会上传截图或文字，也不会自动下载。", 12, Glass.Hint),
+            Glass.Label("随时可右键托盘图标，选择「检查更新」。", 12, Glass.Hint)));
         options = new ScrollViewer { Content = settings, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
         ConfigureHistory();
