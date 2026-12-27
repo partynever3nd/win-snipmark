@@ -18,6 +18,36 @@ namespace ScreenshotTool.Tests;
 
 public class EditorWindowTests
 {
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(@"""C:\Apps\Win SnipMark\ScreenshotTool.exe""", true)]
+    [InlineData(@"c:\apps\win snipmark\screenshottool.exe", true)]
+    [InlineData(@"D:\Portable\ScreenshotTool.exe", false)]
+    [InlineData(@"""C:\Apps\Win SnipMark\ScreenshotTool.exe"" --custom", false)]
+    public void StartupEntryMatchesOnlyCurrentCopy(string? command, bool expected) =>
+        Assert.Equal(expected, Hotkeys.OwnsStartup(command, @"C:\Apps\Win SnipMark\ScreenshotTool.exe"));
+
+    [Fact]
+    public void SettingsShowsActualBindingsSeparatelyFromRequestedShortcuts() => InUiThread(() =>
+    {
+        var window = new PreferencesWindow(new Preferences(), false, (_, _) => { }, "Ctrl+Alt+A", "未注册");
+        try
+        {
+            Assert.Equal("Win SnipMark · 设置", window.Title);
+            var root = (FrameworkElement)window.Content;
+            root.Measure(new Size(620, 660));
+            root.Arrange(new Rect(0, 0, 620, 660));
+            static IEnumerable<string> Labels(DependencyObject parent)
+            {
+                if (parent is TextBlock text) yield return text.Text;
+                for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+                    foreach (var label in Labels(VisualTreeHelper.GetChild(parent, i))) yield return label;
+            }
+            Assert.Contains(Labels(root), s => s.Contains("Ctrl+Alt+A") && s.Contains("未注册"));
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public void ToolbarAndModeTransitions() => InUiThread(Exercise);
 

@@ -33,3 +33,9 @@
 - OCR 只处理独立灰度缓冲区，保留白色边距。按中位亮度判断深色背景，使用灰度直方图拉伸中等对比度范围。英文对齐同时搜索相邻行区间，减少词框跨边界时的漏匹配。
 - 运行 `dotnet run -c Release --project tools/DesktopProbe -- --color-check` 会短暂显示标准色块，在内存中抓帧并输出采样值。该检查只能评估普通界面颜色。
 - 运行 `dotnet run -c Release --project tools/DesktopProbe -- --clipboard-check` 在独立窗口站写入合成图，启动 Windows PowerShell 通过 WinForms 验证粘贴。无法创建隔离环境时直接失败，不向交互剪贴板写入数据。
+
+## RC1 构建与回归
+
+- PowerShell 7 运行 `./packaging/package.ps1`。固定 Inno Setup 6.7.3 和简体中文语言包的来源及 SHA-256，只在 .tools 中解包。调用 build.ps1 完成测试与自包含发布，安装包与 ZIP 共用同一份 EXE、README 和许可。产物位于 artifacts/release 下的版本目录。版本来自 EXE 元数据，后续升级须递增 FileVersion。
+- 使用固定的 WinSnipMark 安装标识和当前用户的 Programs 目录。沿用应用已有互斥量，要求用户自行保存并退出。升级前检查版本及文件占用。设置、历史和截图不列入安装文件，卸载时按完整命令匹配登录启动项。
+- 打包后运行 `./packaging/test-install.ps1 -Previous 'D:\ChatGPTFiles\ScreenshotTool\Preview'`。参数指向较旧的解压便携包。测试使用随机安装标识、同名独立测试快捷方式和临时 HKCU 子键，禁用压缩以节省构建时间。结果和安装日志保留在 artifacts 的独立目录。测试不会启动托盘应用，也不修改用户的实际登录启动项。

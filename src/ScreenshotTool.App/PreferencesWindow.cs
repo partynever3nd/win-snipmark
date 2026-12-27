@@ -32,7 +32,8 @@ public sealed class PreferencesWindow : Window
     private readonly StackPanel optionsActions, historyActions;
     private bool viewingHistory;
 
-    public PreferencesWindow(Preferences initial, bool showHistory, Action<Preferences, bool> save)
+    public PreferencesWindow(Preferences initial, bool showHistory, Action<Preferences, bool> save,
+        string activeCapture, string activeOcr)
     {
         this.initial = initial;
         draft = initial.Clone();
@@ -77,7 +78,8 @@ public sealed class PreferencesWindow : Window
         hotkeys.Children.Add(Field("文字识别", ocr));
         var settings = new StackPanel { Margin = new Thickness(0, 0, 5, 0) };
         settings.Children.Add(Section("全局快捷键", hotkeys,
-            Glass.Label("输入组合键，例如 Alt+A、Ctrl+Shift+Q 或 F8。", 12, Glass.Hint)));
+            Glass.Label($"当前生效　截屏 {activeCapture}　·　识别 {activeOcr}", 13, Glass.Hint),
+            Glass.Label("未注册时请更换组合键并保存。也可以右键托盘图标开始截屏。", 12, Glass.Hint)));
         var location = new DockPanel();
         var browse = Glass.Button("浏览…", ChooseFolder, height: 36);
         DockPanel.SetDock(browse, Dock.Right);
@@ -353,7 +355,7 @@ public sealed class PreferencesWindow : Window
     public void Switch(bool showHistory)
     {
         viewingHistory = showHistory;
-        Title = showHistory ? "截屏工具 · 已保存截图" : "截屏工具 · 设置";
+        Title = showHistory ? "Win SnipMark · 已保存截图" : "Win SnipMark · 设置";
         MarkSelected(optionsTab, !showHistory);
         MarkSelected(historyTab, showHistory);
         error.Text = "";

@@ -20,9 +20,10 @@ internal static class Program
         using var singleton = new Mutex(true, @"Local\ScreenshotTool.Instance", out bool first);
         using var signal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\ScreenshotTool.Open");
         if (!first) { signal.Set(); return; }
-        var store = new PreferenceStore(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ScreenshotTool", "settings.json"));
+        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ScreenshotTool");
+        var path = Path.Combine(folder, "settings.json");
+        var welcome = Path.Combine(folder, "welcome.seen");
+        var store = new PreferenceStore(path);
         Preferences prefs;
         string? error = null;
         try { prefs = store.Read(); }
@@ -35,7 +36,18 @@ internal static class Program
         app.Startup += (_, _) =>
         {
             tray.Start(error);
-            if (Array.Exists(args, a => a == "--settings")) tray.Configure(false);
+            bool firstLaunch = !File.Exists(path) && !File.Exists(welcome);
+            if (firstLaunch || Array.Exists(args, a => a == "--settings")) tray.Configure(false);
+            if (firstLaunch)
+            {
+                try
+                {
+                    Directory.CreateDirectory(folder);
+                    using var marker = File.Open(welcome, FileMode.CreateNew, FileAccess.Write);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
         };
         app.Run();
         waiter.Unregister(null);
@@ -149,20 +161,25 @@ internal sealed class TrayHost : IDisposable
             next.CaptureKey = Hotkeys.Normalize(next.CaptureKey);
             next.OcrKey = Hotkeys.Normalize(next.OcrKey);
             keys.Rebind(next.CaptureKey, next.OcrKey);
+            bool startupChanged = false;
             try
             {
-                if (previous != autostart) Hotkeys.AutoStart = autostart;
+                if (previous != autostart)
+                {
+                    Hotkeys.AutoStart = autostart;
+                    startupChanged = true;
+                }
                 store.Write(next);
             }
             catch
             {
-                if (previous != autostart) Hotkeys.AutoStart = previous;
+                if (startupChanged) Hotkeys.AutoStart = previous;
                 keys.Rebind(prefs.CaptureKey, prefs.OcrKey);
                 throw;
             }
             prefs = next;
             Refresh();
-        });
+        }, keys.ActiveCapture, keys.ActiveOcr);
         settings.Closed += (_, _) => settings = null;
         settings.Show();
     }

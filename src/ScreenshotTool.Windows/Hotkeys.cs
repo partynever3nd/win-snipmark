@@ -90,12 +90,18 @@ public sealed class Hotkeys : IDisposable
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr window, int id);
 
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    internal static bool OwnsStartup(string? command, string executable) =>
+        string.Equals(command, executable, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(command, "\"" + executable + "\"", StringComparison.OrdinalIgnoreCase);
+
     public static bool AutoStart
     {
-        get => Registry.GetValue(@"HKEY_CURRENT_USER\" + RunKey, "ScreenshotTool", null) is string;
+        get => OwnsStartup(Registry.GetValue(@"HKEY_CURRENT_USER\" + RunKey, "ScreenshotTool", null) as string, Environment.ProcessPath!);
         set
         {
             using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+            if (key.GetValue("ScreenshotTool") is { } current && !OwnsStartup(current as string, Environment.ProcessPath!))
+                throw new InvalidOperationException("启动项已指向其他程序或另一份 Win SnipMark，请先在原程序中关闭开机启动。");
             if (value) key.SetValue("ScreenshotTool", "\"" + Environment.ProcessPath + "\"");
             else key.DeleteValue("ScreenshotTool", false);
         }
