@@ -4,8 +4,10 @@
     <UseWPF>true</UseWPF>
     <OutputType>WinExe</OutputType>
     <AssemblyName>ScreenshotTool</AssemblyName>
-    <Version>1.0.0-preview.2</Version>
-    <FileVersion>1.0.0.2</FileVersion>
+    <Version>1.0.0-preview.3</Version>
+    <FileVersion>1.0.0.3</FileVersion>
+    <Product>Win SnipMark</Product>
+    <AssemblyTitle>Win SnipMark</AssemblyTitle>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>ScreenshotTool.ico</ApplicationIcon>
     <!-- WPF owns the process DPI context via app.manifest. WinForms only hosts the tray. -->

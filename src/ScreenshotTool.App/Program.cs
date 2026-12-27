@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 using ScreenshotTool.Core;
 using ScreenshotTool.Windows;
@@ -18,13 +20,21 @@ internal static class Program
         using var singleton = new Mutex(true, @"Local\ScreenshotTool.Instance", out bool first);
         using var signal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\ScreenshotTool.Open");
         if (!first) { signal.Set(); return; }
+        var store = new PreferenceStore(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "ScreenshotTool", "settings.json"));
+        Preferences prefs;
+        string? error = null;
+        try { prefs = store.Read(); }
+        catch (Exception e) { prefs = new(); error = e.Message; }
+        RenderOptions.ProcessRenderMode = prefs.LowResourceMode ? RenderMode.SoftwareOnly : RenderMode.Default;
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        using var tray = new TrayHost();
+        using var tray = new TrayHost(store, prefs);
         var waiter = ThreadPool.RegisterWaitForSingleObject(signal, (_, _) =>
             app.Dispatcher.InvokeAsync(() => tray.Configure(false)), null, -1, false);
         app.Startup += (_, _) =>
         {
-            tray.Start();
+            tray.Start(error);
             if (Array.Exists(args, a => a == "--settings")) tray.Configure(false);
         };
         app.Run();
@@ -34,10 +44,8 @@ internal static class Program
 
 internal sealed class TrayHost : IDisposable
 {
-    private readonly PreferenceStore store = new(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "ScreenshotTool", "settings.json"));
-    private Preferences prefs = new();
+    private readonly PreferenceStore store;
+    private Preferences prefs;
     private readonly Hotkeys keys = new();
     private readonly Forms.NotifyIcon tray = new();
     private readonly Forms.ContextMenuStrip menu = new();
@@ -49,8 +57,10 @@ internal sealed class TrayHost : IDisposable
     };
     private PreferencesWindow? settings;
 
-    public TrayHost()
+    public TrayHost(PreferenceStore store, Preferences initial)
     {
+        this.store = store;
+        prefs = initial;
         releaseFrames.Tick += (_, _) =>
         {
             releaseFrames.Stop();
@@ -59,7 +69,7 @@ internal sealed class TrayHost : IDisposable
             if (!busy) GC.Collect(2, GCCollectionMode.Forced, blocking: false);
         };
         tray.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
-        tray.Text = "截屏工具";
+        tray.Text = "Win SnipMark";
         tray.ContextMenuStrip = menu;
         menu.ShowImageMargin = false;
         capture = Add("开始截屏", () => Request(false));
@@ -72,6 +82,7 @@ internal sealed class TrayHost : IDisposable
             Process.Start(new ProcessStartInfo(prefs.Folder) { UseShellExecute = true });
         });
         Add("设置", () => Configure(false));
+        Add("关于 Win SnipMark", () => new AboutWindow(keys.ActiveCapture, keys.ActiveOcr).ShowDialog());
         startup = Add("开机启动", () => startupToggle());
         void startupToggle()
         {
@@ -97,12 +108,10 @@ internal sealed class TrayHost : IDisposable
         return item;
     }
 
-    public void Start()
+    public void Start(string? readError)
     {
         tray.Visible = true;
-        try { prefs = store.Read(); }
-        catch (Exception e) { Warn("无法读取设置，已临时使用默认值。" + e.Message); }
-        var message = "";
+        var message = readError == null ? "" : "无法读取设置，已临时使用默认值。" + readError;
         try
         {
             var result = keys.BindCapture(prefs.CaptureKey, prefs.OcrKey);
@@ -124,9 +133,9 @@ internal sealed class TrayHost : IDisposable
 
     private void Refresh()
     {
-        capture.ShortcutKeyDisplayString = prefs.CaptureKey;
-        ocr.ShortcutKeyDisplayString = prefs.OcrKey;
-        tray.Text = $"截屏 {prefs.CaptureKey}  ·  识别 {prefs.OcrKey}";
+        capture.ShortcutKeyDisplayString = keys.ActiveCapture;
+        ocr.ShortcutKeyDisplayString = keys.ActiveOcr;
+        tray.Text = $"Win SnipMark  ·  截屏 {keys.ActiveCapture}  ·  识别 {keys.ActiveOcr}";
         startup.Checked = Hotkeys.AutoStart;
     }
 
@@ -158,6 +167,14 @@ internal sealed class TrayHost : IDisposable
         settings.Show();
     }
 
+    private EditorWindow? SelectRegion(bool recognize)
+    {
+        var picker = new SelectionWindow(prefs.Magnifier, prefs.Animate);
+        if (picker.ShowDialog() != true || picker.Result == null) return null;
+        return new EditorWindow(picker.Result, picker.BackgroundFrame, picker.DesktopBounds,
+            picker.SelectedBounds, prefs, recognize);
+    }
+
     private void Request(bool recognize)
     {
         if (busy) return;
@@ -169,10 +186,8 @@ internal sealed class TrayHost : IDisposable
             {
                 do
                 {
-                    var picker = new SelectionWindow(prefs.Magnifier, prefs.Animate);
-                    if (picker.ShowDialog() != true || picker.Result == null) break;
-                    var editor = new EditorWindow(picker.Result, picker.BackgroundFrame, picker.DesktopBounds,
-                        picker.SelectedBounds, prefs, recognize);
+                    var editor = SelectRegion(recognize);
+                    if (editor == null) break;
                     editor.ShowDialog();
                     try { store.Write(prefs); } catch (Exception ex) { Warn(ex.Message); }
                     if (!editor.Recapture) break;

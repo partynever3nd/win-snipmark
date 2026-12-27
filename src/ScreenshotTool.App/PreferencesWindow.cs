@@ -59,7 +59,7 @@ public sealed class PreferencesWindow : Window
         var header = new DockPanel { Margin = new Thickness(2, 0, 0, 16) };
         DockPanel.SetDock(tabs, Dock.Right);
         header.Children.Add(tabs);
-        var heading = Glass.Label("截屏工具", 21);
+        var heading = Glass.Label("Win SnipMark", 21);
         heading.FontWeight = FontWeights.SemiBold;
         header.Children.Add(heading);
         DockPanel.SetDock(header, Dock.Top);
@@ -111,7 +111,9 @@ public sealed class PreferencesWindow : Window
         switches.Children.Add(Toggle("选区放大镜", initial.Magnifier, value => draft.Magnifier = value));
         switches.Children.Add(Toggle("界面动画", initial.Animate, value => draft.Animate = value));
         switches.Children.Add(Toggle("玻璃效果", initial.Glass, value => draft.Glass = value));
-        settings.Children.Add(Section("启动与外观", switches));
+        switches.Children.Add(Toggle("低资源模式（重启生效）", initial.LowResourceMode, value => draft.LowResourceMode = value));
+        settings.Children.Add(Section("启动与外观", switches,
+            Glass.Label("低资源模式使用软件渲染。高分屏动画卡顿时可关闭，退出托盘后重新启动。", 12, Glass.Hint)));
         options = new ScrollViewer { Content = settings, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
         ConfigureHistory();

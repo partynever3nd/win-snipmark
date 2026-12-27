@@ -18,6 +18,7 @@ public sealed class Preferences
     public bool Magnifier { get; set; } = true;
     public bool Glass { get; set; } = true;
     public bool Animate { get; set; } = true;
+    public bool LowResourceMode { get; set; } = true;
     public string Ink { get; set; } = "#FFFF4D52";
     public double PenWidth { get; set; } = 5;
     public List<string> History { get; set; } = [];

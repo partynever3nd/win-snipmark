@@ -70,7 +70,11 @@ public static class CaptureDesktop
             local.Width > frame.PixelWidth - local.X || local.Height > frame.PixelHeight - local.Y)
             throw new ArgumentOutOfRangeException(nameof(selection));
 
-        var result = new CroppedBitmap(frame, local);
+        // A CroppedBitmap retains its full desktop source. Materialize only small
+        // selections; for nearly full-screen selections avoid a second large copy.
+        BitmapSource result = new CroppedBitmap(frame, local);
+        if ((long)local.Width * local.Height * 2 <= (long)frame.PixelWidth * frame.PixelHeight)
+            result = new WriteableBitmap(result);
         result.Freeze();
         return result;
     }

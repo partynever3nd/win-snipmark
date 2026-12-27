@@ -16,11 +16,14 @@ internal static class Probe
     [STAThread]
     public static void Main(string[] args)
     {
-        if (args.Length != 1 || args[0] is not ("--in-memory" or "--synthetic")) return;
+        if (args.Length != 1 || args[0] is not ("--in-memory" or "--synthetic" or "--stress")) return;
+        if (Environment.GetEnvironmentVariable("PROBE_HARDWARE") != "1")
+            RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+        Console.WriteLine($"Render mode: {RenderOptions.ProcessRenderMode}");
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        if (args[0] == "--synthetic")
+        if (args[0] != "--in-memory")
         {
-            TestCommands(app);
+            TestCommands(app, args[0] == "--stress" ? 120 : 30);
             app.Shutdown();
             return;
         }
@@ -63,7 +66,7 @@ internal static class Probe
 
     // Exercise the real window lifecycle while the user's keyboard, clipboard
     // and desktop pixels remain untouched. No settings store or file output.
-    private static void TestCommands(Application app)
+    private static void TestCommands(Application app, int rounds)
     {
         const int width = 1280, height = 800;
         var pixels = new int[width * height];
@@ -74,9 +77,11 @@ internal static class Probe
         using var process = Process.GetCurrentProcess();
         string[] commands = ["取消", "重截", "复制"];
         var clock = Stopwatch.StartNew();
-        var closed = new WeakReference[30];
+        var closed = new WeakReference[rounds];
         int copies = 0;
-        for (int n = 0; n < 30; n++)
+        // Keep window locals out of the stack frame that checks weak references.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        void RunCycle(int n)
         {
             var rect = new Int32Rect(10 + n, 20 + n, 800, 600);
             var image = CaptureDesktop.Extract(frame, bounds, rect);
@@ -120,7 +125,11 @@ internal static class Probe
             if (expired || window.Recapture != (command == "重截") || copies - before != (command == "复制" ? 1 : 0)
                 || app.Windows.Count != 0 || prefs.History.Count != 0)
                 throw new InvalidOperationException($"Cycle {n + 1}: {command} failed.");
-            if (n is 0 or 9 or 19 or 29)
+        }
+        for (int n = 0; n < rounds; n++)
+        {
+            RunCycle(n);
+            if (n is 0 or 9 || (n+1)%30==0)
             {
                 GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
                 process.Refresh();

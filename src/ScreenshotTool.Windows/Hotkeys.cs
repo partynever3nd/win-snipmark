@@ -11,6 +11,8 @@ public sealed class Hotkeys : IDisposable
     private readonly HwndSource source = new(new HwndSourceParameters("ScreenshotTool.Hotkeys")
     { ParentWindow = new IntPtr(-3), Width = 0, Height = 0, WindowStyle = 0 });
     private readonly string[] registered = ["", ""];
+    public string ActiveCapture => registered[0].Length == 0 ? "未注册" : registered[0];
+    public string ActiveOcr => registered[1].Length == 0 ? "未注册" : registered[1];
     public event Action<bool>? Requested;
     public Hotkeys() => source.AddHook(Receive);
 

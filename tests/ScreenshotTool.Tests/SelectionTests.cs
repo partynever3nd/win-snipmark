@@ -101,6 +101,7 @@ public sealed class SelectionTests
         var desktop = new Int32Rect(-2, -1, 4, 3);
         var result = CaptureDesktop.Extract(frame, desktop, new Int32Rect(-1, 0, 2, 2));
         Assert.True(result.IsFrozen);
+        Assert.IsNotType<CroppedBitmap>(result);
         byte[] pixels = new byte[4];
         result.CopyPixels(pixels, 2, 0);
         Assert.Equal(new byte[] { 5, 6, 9, 10 }, pixels);

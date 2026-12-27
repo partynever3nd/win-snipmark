@@ -70,15 +70,17 @@ internal sealed partial class EditorWindow : Window
         var local = new Int32Rect(screen.X - desktop.X, screen.Y - desktop.Y, screen.Width, screen.Height);
         var back = local.X >= 0 && local.Y >= 0 && local.X + local.Width <= frame.PixelWidth &&
             local.Y + local.Height <= frame.PixelHeight ? new CroppedBitmap(frame, local) : frame;
-        var preview = new TransformedBitmap(back, new ScaleTransform(Math.Min(1, 640d / back.PixelWidth),
-            Math.Min(1, 640d / back.PixelWidth)));
+        var factor = Math.Min(1, 640d / Math.Max(back.PixelWidth, back.PixelHeight));
+        var preview = new WriteableBitmap(new TransformedBitmap(back, new ScaleTransform(factor, factor)));
+        preview.Freeze();
         var pixel = new byte[4];
         new FormatConvertedBitmap(new TransformedBitmap(preview, new ScaleTransform(1d / preview.PixelWidth, 1d / preview.PixelHeight)),
             PixelFormats.Bgr32, null, 0).CopyPixels(pixel, 4, 0);
         bright = pixel[0] + pixel[1] * 3 + pixel[2] > 650;
         if (prefs.Glass) lens = new GlassLens(preview, root, bright);
-        var blur = new BlurEffect { Radius = 42, KernelType = KernelType.Gaussian };
-        root.Children.Add(new Image { Source = preview, Stretch = Stretch.Fill, Effect = blur, Margin = new Thickness(-36) });
+        var backdrop = new Image { Source = Soften(preview), Stretch = Stretch.Fill };
+        if (prefs.Animate) root.Children.Add(new Image { Source = preview, Stretch = Stretch.Fill });
+        root.Children.Add(backdrop);
         root.Children.Add(new Border
         {
             Background = new RadialGradientBrush(
@@ -117,7 +119,7 @@ internal sealed partial class EditorWindow : Window
             if (recognize) EnterOcr();
             if (prefs.Animate)
             {
-                blur.BeginAnimation(BlurEffect.RadiusProperty, Tween(0, 42, 200));
+                backdrop.BeginAnimation(OpacityProperty, Tween(0, 1, 200));
                 var origin = viewport.TranslatePoint(new Point(), root);
                 var fromX = (selection.X - screen.X) / Dpi - origin.X - Canvas.GetLeft(imageHost);
                 var fromY = (selection.Y - screen.Y) / Dpi - origin.Y - Canvas.GetTop(imageHost);
@@ -168,6 +170,29 @@ internal sealed partial class EditorWindow : Window
             e.Handled = true;
         };
         viewport.LostMouseCapture += (_, _) => { drag = null; viewport.ForceCursor = false; viewport.Cursor = null; };
+    }
+
+    // Blur at thumbnail resolution once, then animate only opacity. Extend the
+    // edges by reflection so the blurred frame stays opaque at all four corners.
+    internal static BitmapSource Soften(BitmapSource preview)
+    {
+        int w = preview.PixelWidth, h = preview.PixelHeight;
+        const int pad = 18;
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            var brush = new ImageBrush(preview)
+            {
+                TileMode = TileMode.FlipXY, ViewportUnits = BrushMappingMode.Absolute,
+                Viewport = new Rect(0, 0, w, h)
+            };
+            dc.DrawRectangle(brush, null, new Rect(-pad, -pad, w + pad * 2, h + pad * 2));
+        }
+        visual.Effect = new BlurEffect { Radius = 14, KernelType = KernelType.Gaussian };
+        var result = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        result.Render(visual);
+        result.Freeze();
+        return result;
     }
 
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int w, int h, uint flags);

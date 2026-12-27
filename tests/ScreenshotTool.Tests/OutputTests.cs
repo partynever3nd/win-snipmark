@@ -140,6 +140,7 @@ public class OutputTests
         var store = new PreferenceStore(path);
         var original = store.Read();
         Assert.True(original.AutoCopy);
+        Assert.True(original.LowResourceMode);
         Assert.Empty(original.History);
         Assert.False(File.Exists(path));
         var prefs = new Preferences
@@ -151,6 +152,7 @@ public class OutputTests
             Format = "WebP",
             AutoCopy = false,
             Glass = false,
+            LowResourceMode = false,
             Animate = false,
             Magnifier = false,
             Ink = "#FF2266CC",
@@ -168,6 +170,7 @@ public class OutputTests
         Assert.Equal("Test_20260809_100304_027", saved.FileStem(new DateTime(2026, 8, 9, 10, 3, 4, 27)));
         Assert.Equal("WebP", saved.Format);
         Assert.False(saved.AutoCopy);
+        Assert.False(saved.LowResourceMode);
         Assert.False(saved.Glass);
         Assert.False(saved.Animate);
         Assert.False(saved.Magnifier);

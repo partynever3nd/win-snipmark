@@ -18,6 +18,41 @@ public class EditorWindowTests
     [Fact]
     public void ToolbarAndModeTransitions() => InUiThread(Exercise);
 
+    [Fact]
+    public void AboutShowsVersionAndActiveShortcutsEvenWhenOneIsUnavailable() => InUiThread(() =>
+    {
+        var about = new AboutWindow("Ctrl+Alt+A", "未注册");
+        try
+        {
+            var panel = (StackPanel)about.Content;
+            panel.Measure(new Size(430, 600));
+            panel.Arrange(new Rect(panel.DesiredSize));
+            var version = typeof(AboutWindow).Assembly.GetName().Version!.ToString(3);
+            Assert.Contains(version, ((TextBlock)panel.Children[1]).Text);
+            var details = (StackPanel)panel.Children[2];
+            var values = details.Children.OfType<DockPanel>().Select(row => ((TextBlock)row.Children[1]).Text).ToList();
+            Assert.Contains("Ctrl+Alt+A", values);
+            Assert.Contains("未注册", values);
+        }
+        finally { about.Close(); }
+    });
+
+    [Fact]
+    public void CachedBlurPreservesEdgesAndSoftensHighContrastDetails() => InUiThread(() =>
+    {
+        const int w = 128, h = 80;
+        var data = Enumerable.Range(0, w * h).Select(i => i % w < w / 2 ? 0 : 0xffffff).ToArray();
+        var source = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, data, w * 4);
+        var result = EditorWindow.Soften(source);
+        Assert.True(result.IsFrozen);
+        var pixels = new byte[w * h * 4];
+        result.CopyPixels(pixels, w * 4, 0);
+        for (int i = 0; i < w * h; i++) Assert.InRange(pixels[4 * i + 3], (byte)250, (byte)255);
+        Assert.True(pixels[0] < 5);
+        Assert.True(pixels[^4] > 250);
+        Assert.InRange(pixels[4 * (w * h / 2 + w / 2)], (byte)60, (byte)200);
+    });
+
     [Theory]
     [InlineData(1.0, true)]
     [InlineData(1.5, true)]
